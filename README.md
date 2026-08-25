@@ -1,67 +1,166 @@
-# Airbnb Backend API
+# AirBnb - Hotel Booking Platform
 
-This application provides backend APIs for a hotel management system, including inventory management, booking flow, user authentication, and hotel browsing.
+A production-grade hotel booking backend built with **Java 17, Spring Boot 3, Spring Security**, featuring dynamic pricing, payment processing, and concurrency-safe booking workflows.
 
-![Image](https://github.com/user-attachments/assets/585136d9-05b5-4832-ad37-0a47d4678433)
+---
+
+## Architecture
+
+```text
+Client App  --->  Spring Boot (API Layer)  --->  PostgreSQL (Database)
+                         |
+                         v
+                   Stripe API (Payments)
+```
+
+**Key architectural patterns:**
+- Layered architecture (Controller -> Service -> Repository)
+- DTO pattern for request/response separation
+- Global exception handling with custom error responses
+- JWT-based stateless authentication
+
+---
+
+## Tech Stack
+
+| Layer | Technology |
+|-------|-----------|
+| Language | Java 17 |
+| Framework | Spring Boot 3, Spring Security |
+| Database | PostgreSQL |
+| Auth | JWT (Access + Refresh tokens) |
+| Payments | Stripe (Payment Intent + Webhooks) |
+| API Docs | Swagger / OpenAPI 3.0 |
+| Containerization | Docker |
+| Build | Maven |
+
+---
 
 ## Features
 
-### Admin Inventory
-- **GET** `/admin/inventory/rooms/{roomId}` - Retrieve inventory of a room
-- **PATCH** `/admin/inventory/rooms/{roomId}` - Update inventory for a room
-- **PUT** `/admin/hotels/{hotelId}/rooms/{roomId}` - Update a room
+### Core Booking Flow
+- Hotel search with filters (location, dates, guests, price range)
+- Real-time room inventory and availability checking
+- Booking initialization with guest management
+- Payment processing via Stripe Payment Intents
+- Booking confirmation via idempotent webhook handlers
+- Cancellation with refund handling
 
-### Booking Flow
-- **GET** `/bookings/{bookingId}/status` - Check booking status
-- **GET** `/admin/hotels/{hotelId}/reports` - Generate hotel booking report
-- **GET** `/admin/hotels/{hotelId}/bookings` - Get all bookings
-- **POST** `/bookings/{bookingId}/payments` - Initiate payment
-- **POST** `/bookings/{bookingId}/cancel` - Cancel a booking
-- **POST** `/bookings/{bookingId}/addGuests` - Add guests to a booking
-- **POST** `/bookings/init` - Initialize a new booking
+### Dynamic Pricing Engine
+- Real-time price computation based on:
+  - Current occupancy levels
+  - Booking urgency (how close to check-in date)
+  - Holiday/seasonal multipliers
+  - Surge pricing based on demand signals
 
-### Booking Guests
-- **DELETE** `/users/guests/{guestId}` - Remove a guest
-- **GET** `/users/guests` - Get my guests
-- **POST** `/users/guests` - Add a guest
-- **PUT** `/users/guests/{guestId}` - Update a guest
+### Concurrency and Data Integrity
+- **Optimistic locking** on inventory to prevent overbooking race conditions
+- Database-level isolation ensuring data consistency under concurrent writes
+- Idempotent payment webhook processing (safe for retries)
 
-### Hotel Browse
-- **GET** `/hotels/{hotelId}/info` - Get hotel details
-- **GET** `/hotels/search` - Search for hotels
+### Authentication and Authorization
+- JWT-based authentication (access + refresh token rotation)
+- Role-based access control (Admin, Operator, Guest)
+- Secure password handling with BCrypt
 
-### Hotel Management
-- **DELETE** `/admin/hotels/{hotelId}` - Delete a hotel
-- **GET** `/admin/hotels/{hotelId}` - Get hotel by ID
-- **GET** `/admin/hotels` - Get all admin hotels
-- **PATCH** `/admin/hotels/{hotelId}/activate` - Activate a hotel
-- **POST** `/admin/hotels` - Create a hotel
-- **PUT** `/admin/hotels/{hotelId}` - Update hotel details
+### Admin Operations
+- Hotel CRUD management
+- Room inventory management
+- Booking reports and analytics
+- Hotel activation/deactivation
 
-### Room Admin Management
-- **DELETE** `/admin/hotels/{hotelId}/rooms/{roomId}` - Delete a room
-- **GET** `/admin/hotels/{hotelId}/rooms/{roomId}` - Get room details
-- **GET** `/admin/hotels/{hotelId}/rooms` - Retrieve all rooms
-- **POST** `/admin/hotels/{hotelId}/rooms` - Create a room
-- **PUT** `/admin/hotels/{hotelId}/rooms/{roomId}` - Update a room
+---
 
-### User Authentication
-- **POST** `/auth/signup` - User signup
-- **POST** `/auth/refresh` - Refresh access token
-- **POST** `/auth/login` - User login
+## API Documentation
 
-### User Profile
-- **DELETE** `/users/guests/{guestId}` - Remove a guest
-- **GET** `/users/guests` - Get my guests
-- **GET** `/users/profile` - Get my profile
-- **GET** `/users/myBookings` - Get my bookings
-- **PATCH** `/users/profile` - Update my profile
-- **POST** `/users/guests` - Add a guest
-- **PUT** `/users/guests/{guestId}` - Update a guest
+Full Swagger docs: [anshul1822.github.io/AirBnb/swagger](https://anshul1822.github.io/AirBnb/swagger)
 
-### Webhook
-- **POST** `/webhook/payment` - Capture payments
+### Key Endpoints
 
-###Schema
-![Image](https://github.com/user-attachments/assets/bc209296-e0f2-48f9-a7ae-65d084e4cb6c)
+**Authentication:**
+- `POST /auth/signup` - User registration
+- `POST /auth/login` - Login (returns JWT)
+- `POST /auth/refresh` - Refresh access token
 
+**Hotels:**
+- `GET /hotels/search` - Search hotels with filters
+- `GET /hotels/{id}/info` - Hotel details
+
+**Booking:**
+- `POST /bookings/init` - Initialize booking
+- `POST /bookings/{id}/payments` - Initiate payment
+- `POST /bookings/{id}/cancel` - Cancel booking
+
+**Admin:**
+- `POST /admin/hotels` - Create hotel
+- `PATCH /admin/inventory/rooms/{id}` - Update inventory
+
+**Webhook:**
+- `POST /webhook/payment` - Stripe payment capture
+
+---
+
+## System Design Decisions
+
+### Why Optimistic Locking for Bookings?
+- Hotel rooms have high read-to-write ratio (many searches, fewer bookings)
+- Pessimistic locking would create unnecessary contention on search queries
+- Optimistic locking via version annotation detects conflicts only during actual booking writes
+- Failed transactions are retried gracefully with user-friendly conflict messages
+
+### Why Stripe Webhooks (not synchronous confirmation)?
+- Payment processing is inherently asynchronous (3D Secure, bank delays)
+- Webhook-based confirmation is more reliable than polling
+- Idempotency keys prevent duplicate charges on retry
+- Decouples payment status from booking API response time
+
+### Why JWT with Refresh Token Rotation?
+- Short-lived access tokens (15 min) minimize damage from token theft
+- Refresh tokens enable seamless UX without re-login
+- Token rotation detects token reuse (potential theft indicator)
+
+---
+
+## Setup and Run
+
+### Prerequisites
+- Java 17+
+- Maven 3.8+
+- PostgreSQL 14+
+- Docker (optional)
+
+### Local Development
+```bash
+git clone https://github.com/anshul1822/AirBnb.git
+cd AirBnb
+# Update src/main/resources/application.properties with your PostgreSQL credentials
+./mvnw spring-boot:run
+# API at http://localhost:8080
+# Swagger UI at http://localhost:8080/swagger-ui.html
+```
+
+### Docker
+```bash
+docker build -t airbnb-api .
+docker run -p 8080:8080 airbnb-api
+```
+
+---
+
+## Project Structure
+```text
+src/main/java/
+  config/          - Security, Swagger, App config
+  controller/      - REST controllers
+  dto/             - Request/Response DTOs
+  entity/          - JPA entities
+  exception/       - Custom exceptions and global handler
+  repository/      - Spring Data JPA repositories
+  service/         - Business logic layer
+  security/        - JWT filter, auth provider
+```
+
+---
+
+## License
+MIT
